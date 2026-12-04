@@ -1,10 +1,14 @@
 name: Main workflow
-on: [pull_request]
+on:
+  pull_request:
+  push:
+    branches: [master]
 
 jobs:
   build:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         emacs_version:
           - '25.1'
@@ -15,9 +19,6 @@ jobs:
           - '26.3'
           - '31.1'
           - 'snapshot'
-        include:
-          - emacs_version: 'snapshot'
-            allow_failure: true
     steps:
     - uses: actions/checkout@v7.0.1
     - uses: actions/setup-python@v7.1.0
@@ -27,9 +28,4 @@ jobs:
     - uses: cask/setup-cask@v1.1.0
 
     - name: Run tests
-      if: matrix.allow_failure != true
-      run: 'make test'
-
-    - name: Run tests (allow failure)
-      if: matrix.allow_failure == true
-      run: 'make test || true'
+      run: make test

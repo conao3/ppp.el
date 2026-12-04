@@ -23,13 +23,18 @@
 
 ;;; Commentary:
 
-;; Extended pretty printer for Emacs Lisp
+;; Use `ppp-sexp' to print an object, or `ppp-sexp-to-string' to
+;; return the formatted text.  In an Emacs Lisp buffer, use
+;; M-x ppp-buffer to format the buffer.  Use
+;; M-x ppp-macroexpand-expression or M-x ppp-macroexpand-all-expression
+;; to display a macro expansion in a separate buffer.
 
 
 ;;; Code:
 
 (require 'warnings)
-(require 'seq)
+(require 'macroexp)
+(require 'thingatpt)
 (require 'cl-lib)
 
 
@@ -82,12 +87,12 @@ Duplicate LEVEL is accepted."
   :group 'ppp)
 
 (defcustom ppp-debug-buffer-template "*PPP Debug buffer - %s*"
-  "Buffer name for `ppp-debug'."
+  "Buffer name template for debug messages."
   :group 'ppp
   :type 'string)
 
 (defcustom ppp-minimum-warning-level-alist '((t . :warning))
-  "Minimum level for `ppp-debug'.
+  "Minimum warning level for debug messages.
 The key is package symbol.
 The value should be either :debug, :warning, :error, or :emergency.
 The value its key is t, is default minimum-warning-level value."
@@ -96,11 +101,11 @@ The value its key is t, is default minimum-warning-level value."
 
 ;; If you want to change those internal variables, please use `let'.
 (defvar ppp-optional-newline t
-  "Whether add newline after `ppp-add-newline-after-op-list' sexp.")
+  "Whether to add a newline after forms in `ppp-add-newline-after-op-list'.")
 (defvar ppp-tail-newline t
-  "Whether add newline after `ppp' output or not.")
+  "Whether to include a final newline in pretty-printed output.")
 (defvar ppp-indent t
-  "Whether indent `ppp' output or not.")
+  "Whether to indent pretty-printed output.")
 
 
 ;;; Debug
@@ -108,51 +113,44 @@ The value its key is t, is default minimum-warning-level value."
 (defvar ppp-debug nil
   "If non-nil, show debug overlay.")
 
-(defvar-local ppp-debug-ovs (make-list 5 nil)
+(defvar-local ppp-debug-ovs nil
   "Debug overlay.")
 
 (defvar ppp-debug-palette '("SeaGreen3" "khaki3" "brown3" "aquamarine3" "plum3")
   "Debug overlay palette.")
 
 (defun ppp--debug-ov-make ()
-  "Make debug overlay at point."
-  (prog1 t
-    (when ppp-debug
-      (ppp--debug-ov-remove)
-      (dotimes (i 5)
-        (let ((ov (make-overlay (point) (1+ (point)))))
-          (setf (nth i ppp-debug-ovs) ov)
-          (move-overlay ov (point) (1+ (point)))
-          (overlay-put ov 'ppp-debug-overlay t)
-          (overlay-put ov 'priority (- 10 i))))
-      (ppp--debug-ov-move))))
+  "Reset debug overlays in the current buffer."
+  (mapc #'delete-overlay ppp-debug-ovs)
+  (setq ppp-debug-ovs nil)
+  (when ppp-debug
+    (setq ppp-debug-ovs
+          (cl-loop for color in ppp-debug-palette
+                   for priority downfrom 10
+                   collect
+                   (let ((ov (make-overlay (point) (point))))
+                     (overlay-put ov 'ppp-debug-overlay t)
+                     (overlay-put ov 'priority priority)
+                     (overlay-put ov 'face
+                                  `(:foreground "black" :background ,color))
+                     ov)))
+    (ppp--debug-ov-move)))
 
-(defun ppp--debug-ov-move (&optional inx)
-  "Move INXth debug overlay at PTR."
-  (prog1 t
-    (when ppp-debug
-      (let* ((inx* (or inx 0))
-             (ov (nth inx* ppp-debug-ovs)))
-        (overlay-put ov 'face `(t :foreground "black"
-                                  :background ,(nth inx* ppp-debug-palette)))
-        (move-overlay ov (point) (1+ (point)))))))
-
-(defun ppp--debug-ov-remove ()
-  "Remove ppp-debug-overlay in buffer."
-  (prog1 t
-    (when ppp-debug
-      (dolist (ov (cl-remove-if-not
-                   (lambda (ov)
-                     (overlay-get ov 'ppp-debug-overlay))
-                   (overlays-in (point-min) (point-max))))
-        (delete-overlay ov)))))
+(defun ppp--debug-ov-move (&optional index)
+  "Move debug overlay INDEX to point.
+Return t so this can be used in a scan sequence."
+  (when ppp-debug
+    (let ((ov (nth (or index 0) ppp-debug-ovs)))
+      (when ov
+        (move-overlay ov (point) (min (1+ (point)) (point-max))))))
+  t)
 
 
 ;;; wrapper functions
 
 (defun ppp--forward-sexp (&optional arg)
   "Move forward across one balanced expression (sexp).
-With ARG, do it that many times.  see `forward-sexp'."
+With ARG, do it that many times.  See `forward-sexp'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -162,7 +160,7 @@ With ARG, do it that many times.  see `forward-sexp'."
 
 (defun ppp--backward-sexp (&optional arg)
   "Move backward across one balanced expression (sexp).
-With ARG, do it that many times.  see `backward-sexp'."
+With ARG, do it that many times.  See `backward-sexp'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -172,7 +170,7 @@ With ARG, do it that many times.  see `backward-sexp'."
 
 (defun ppp--forward-list (&optional arg)
   "Move forward across one balanced group of parentheses.
-With ARG, do it that many times.  see `forward-list'."
+With ARG, do it that many times.  See `forward-list'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -182,7 +180,7 @@ With ARG, do it that many times.  see `forward-list'."
 
 (defun ppp--backward-list (&optional arg)
   "Move backward across one balanced group of parentheses.
-With ARG, do it that many times.  see `backward-list'."
+With ARG, do it that many times.  See `backward-list'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -192,7 +190,7 @@ With ARG, do it that many times.  see `backward-list'."
 
 (defun ppp--down-list (&optional arg)
   "Move forward down one level of parentheses.
-With ARG, do this that many times.  see `down-list'."
+With ARG, do this that many times.  See `down-list'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -202,7 +200,7 @@ With ARG, do this that many times.  see `down-list'."
 
 (defun ppp--backward-up-list (&optional arg)
   "Move backward out of one level of parentheses.
-With ARG, do this that many times.  see `backward-up-list'."
+With ARG, do this that many times.  See `backward-up-list'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -212,7 +210,7 @@ With ARG, do this that many times.  see `backward-up-list'."
 
 (defun ppp--up-list (&optional arg)
   "Move forward out of one level of parentheses.
-With ARG, do this that many times.  see `up-list'."
+With ARG, do this that many times.  See `up-list'."
   (let ((prev (point)))
     (condition-case _
         (progn
@@ -221,7 +219,7 @@ With ARG, do this that many times.  see `up-list'."
       (scan-error nil))))
 
 (defun ppp--insert (&rest args)
-  "Insert ARGS.  see `insert'."
+  "Insert ARGS.  See `insert'."
   (prog1 t
     (apply #'insert args)))
 
@@ -262,8 +260,15 @@ With ARG, do this that many times.  see `up-list'."
             (ppp-indent nil))
         (when (and beg end (< beg end))
           (narrow-to-region beg end)
-          (ppp-buffer)
+          (ppp--format-buffer)
           t)))))
+
+(defun ppp--ensure-line-break ()
+  "Insert a newline unless one or a closing parenthesis follows point."
+  (unless (save-excursion
+            (skip-chars-forward " \t")
+            (memq (char-after) '(?\) ?\n)))
+    (insert "\n")))
 
 (defun ppp--add-newline-after-sexp (nsexp)
   "Add newline after NSEXP.
@@ -273,7 +278,9 @@ Return t if scan succeeded and return nil if scan failed."
      (dotimes (_ nsexp res)
        (ppp--add-newline-this-sexp)
        (setq res (and (ppp--forward-sexp) (ppp--debug-ov-move 4)))))
-   (progn (unless (eq ?\) (char-after)) (ppp--insert "\n")) t)))
+   (progn
+     (ppp--ensure-line-break)
+     t)))
 
 (defun ppp--add-newline-per-sexp (nsexp)
   "Add newline per NSEXP."
@@ -315,7 +322,7 @@ Return t if scan succeeded and return nil if scan failed."
                   (ppp--forward-sexp) (ppp--debug-ov-move)
                   (prog1 t
                     (when (memq sexp '(:preface :init :config :mode-hook))
-                      (ppp--insert "\n") (ppp--debug-ov-move)))))
+                      (ppp--ensure-line-break) (ppp--debug-ov-move)))))
                 (t
                  (cl-case key
                    ((:preface :init :config :mode-hook)
@@ -328,7 +335,7 @@ Return t if scan succeeded and return nil if scan failed."
                (ppp--skip-spaces-forward) (ppp--debug-ov-move)))))))
 
 (defun ppp--add-newline-for-setq ()
-  "Add newline for `let'."
+  "Add line breaks between variable and value pairs."
   (while (ppp--add-newline-after-sexp 2)))
 
 (defmacro with-ppp--working-buffer (form &rest body)
@@ -340,6 +347,8 @@ Return t if scan succeeded and return nil if scan failed."
      (let ((print-escape-newlines ppp-escape-newlines)
            (print-length nil)
            (print-level nil)
+           (print-circle t)
+           (print-gensym t)
            (print-quoted t))
        (insert (prin1-to-string ,form)))
      (goto-char (point-min))
@@ -350,12 +359,18 @@ Return t if scan succeeded and return nil if scan failed."
 
 ;;;###autoload
 (defun ppp-buffer ()
-  "Prettify the current buffer with printed representation of a Lisp object.
-IF NOTAILNEWLINE is non-nil, add no last newline.
-If NOINDENT is non-nil, don't perform indent sexp.
-ppp version of `pp-buffer'."
+  "Pretty-print Lisp forms in the accessible part of the current buffer.
+The variables `ppp-tail-newline' and `ppp-indent' control the final
+newline and indentation, respectively."
   (interactive)
-  (goto-char (point-min)) (ppp--debug-ov-make)
+  (atomic-change-group
+    (goto-char (point-min))
+    (ppp--debug-ov-make)
+    (ppp--format-buffer)))
+
+(defun ppp--format-buffer ()
+  "Pretty-print the accessible buffer using the existing debug overlays."
+  (goto-char (point-min))
   (let ((ptr -1))
     (while (not (eobp))
       (let* ((op (sexp-at-point))
@@ -392,7 +407,7 @@ ppp version of `pp-buffer'."
   (delete-region (point) (progn (ppp--skip-spaces-backward) (point)))
   (when ppp-tail-newline (goto-char (point-max)) (ppp--insert "\n"))
   (when ppp-optional-newline (goto-char (point-min)) (ppp-add-newline-after-op))
-  (when ppp-indent (goto-char (point-min)) (indent-sexp)))
+  (when ppp-indent (indent-region (point-min) (point-max))))
 
 (defun ppp-pp-buffer ()
   "Prettify the current buffer with printed representation of a Lisp object.
@@ -430,7 +445,7 @@ ppp version of `pp-buffer'."
         (save-excursion
           (and (ppp--up-list)
                (not (eq ?\) (char-after)))
-               (skip-chars-forward "\n")
+               (< (skip-chars-forward "\n") 2)
                (not (eobp))
                (ppp--insert "\n")))))
      ((and (ppp--up-list) (ppp--debug-ov-move))
@@ -443,7 +458,7 @@ ppp version of `pp-buffer'."
 ;;;###autoload
 (defun ppp-sexp-to-string (form)
   "Output the pretty-printed representation of FORM suitable for objects.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 See `ppp-sexp' to get more info."
   (with-ppp--working-buffer form
     (ppp-buffer)))
@@ -451,7 +466,7 @@ See `ppp-sexp' to get more info."
 ;;;###autoload
 (defmacro ppp-macroexpand-to-string (form)
   "Output the pretty-printed representation of FORM suitable for macro.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 See `ppp-macroexpand' to get more info."
   `(ppp-sexp-to-string (macroexpand-1 ',form)))
 
@@ -459,14 +474,14 @@ See `ppp-macroexpand' to get more info."
 (defmacro ppp-macroexpand-all-to-string (form)
   "Output the pretty-printed representation of FORM suitable for macro.
 Unlike `ppp-macroexpand', use `macroexpand-all' instead of `macroexpand-1'.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 See `ppp-macroexpand-all' to get more info."
   `(ppp-sexp-to-string (macroexpand-all ',form)))
 
 ;;;###autoload
 (defun ppp-list-to-string (form)
   "Output the pretty-printed representation of FORM suitable for list.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 See `ppp-list' to get more info."
   (with-ppp--working-buffer form
     (save-excursion
@@ -477,40 +492,56 @@ See `ppp-list' to get more info."
 
 ;;;###autoload
 (defun ppp-plist-to-string (form)
-  "Output the pretty-printed representation of FORM suitable for plist.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
-See `ppp-plist' to get more info."
-  (if (not (listp form))
-      (prin1-to-string form)
-    (with-ppp--working-buffer `(ppp-dummy ,@form) ; add dummy symbol for indent
-      (save-excursion
-        (ppp--down-list) (ppp--forward-sexp) (ppp--insert "\n")
-        (ppp--add-newline-per-sexp 2))
-      (indent-sexp)
-      (delete-region                    ; remove dummy symbol
-       (progn (ppp--down-list) (point))
-       (progn (ppp--forward-sexp) (ppp--skip-spaces-forward) (point)))
-      (when ppp-tail-newline
-        (goto-char (point-max)) (ppp--insert "\n")))))
+  "Format FORM with one property and value per line.
+The variable `ppp-tail-newline' controls the final newline.
+Use ordinary Lisp formatting if FORM is dotted or circular."
+  (cond
+   ((null form)
+    (if ppp-tail-newline "()\n" "()"))
+   ((not (ppp--proper-list-p form))
+    (ppp-sexp-to-string form))
+   (t
+    (with-ppp--working-buffer form
+      ;; Keep reader labels on the original list and use a temporary
+      ;; operator to align property names as arguments.
+      (when (looking-at "\\(?:#[0-9]+=\\)?(")
+        (save-excursion
+          (goto-char (match-end 0))
+          (insert "ppp-dummy\n")
+          (ppp--add-newline-per-sexp 2))
+        (indent-sexp)
+        (delete-region
+         (progn (ppp--down-list) (point))
+         (progn (ppp--forward-sexp) (ppp--skip-spaces-forward) (point))))
+      (when ppp-tail-newline (goto-char (point-max)) (insert "\n"))))))
+
+(defun ppp--proper-list-p (object)
+  "Return non-nil if OBJECT is a proper list."
+  (condition-case nil
+      (cl-list-length object)
+    (wrong-type-argument nil)))
 
 ;;;###autoload
 (defun ppp-alist-to-string (form)
   "Output the pretty-printed representation of FORM suitable for alist.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
-See `ppp-plist' to get more info."
-  (ppp-plist-to-string (ppp-alist-to-plist form)))
+The variable `ppp-tail-newline' controls the final newline.
+Preserve FORM as Lisp data if it cannot be converted to a plist."
+  (if (and (ppp--proper-list-p form)
+           (cl-every #'listp form))
+      (ppp-plist-to-string (ppp-alist-to-plist form))
+    (ppp-sexp-to-string form)))
 
 ;;;###autoload
 (defun ppp-symbol-function-to-string (symbol)
   "Output the pretty-printed representation of SYMBOL `symbol-function'.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
-See `ppp-symbol-funciton' to get more info."
+The variable `ppp-tail-newline' controls the final newline.
+See `ppp-symbol-function' to get more info."
   (ppp-sexp-to-string (symbol-function symbol)))
 
 ;;;###autoload
 (defun ppp-symbol-value-to-string (symbol)
   "Output the pretty-printed representation of SYMBOL `symbol-value'.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 See `ppp-symbol-value' to get more info."
   (ppp-sexp-to-string (symbol-value symbol)))
 
@@ -520,21 +551,21 @@ See `ppp-symbol-value' to get more info."
 ;;;###autoload
 (defun ppp-sexp (form)
   "Output the pretty-printed representation of FORM suitable for objects.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
     (princ (ppp-sexp-to-string form))))
 
 ;;;###autoload
 (defmacro ppp-macroexpand (form)
   "Output the pretty-printed representation of FORM suitable for macro.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   `(prog1 nil
      (princ (ppp-macroexpand-to-string ,form))))
 
 ;;;###autoload
 (defmacro ppp-macroexpand-all (form)
   "Output the pretty-printed representation of FORM suitable for macro.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
+The variable `ppp-tail-newline' controls the final newline.
 Unlike `ppp-macroexpand', use `macroexpand-all' instead of `macroexpand-1'."
   `(prog1 nil
      (princ (ppp-macroexpand-all-to-string ,form))))
@@ -542,42 +573,41 @@ Unlike `ppp-macroexpand', use `macroexpand-all' instead of `macroexpand-1'."
 ;;;###autoload
 (defun ppp-list (form)
   "Output the pretty-printed representation of FORM suitable for list.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
-    (princ (concat (ppp-list-to-string form) "\n"))))
+    (princ (ppp-list-to-string form))))
 
 ;;;###autoload
 (defun ppp-plist (form)
   "Output the pretty-printed representation of FORM suitable for plist.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
-    (princ (concat (ppp-plist-to-string form) "\n"))))
+    (princ (ppp-plist-to-string form))))
 
 ;;;###autoload
 (defun ppp-alist (form)
   "Output the pretty-printed representation of FORM suitable for alist.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
-    (princ (concat (ppp-alist-to-string form)))))
+    (princ (ppp-alist-to-string form))))
 
 ;;;###autoload
 (defun ppp-symbol-function (symbol)
   "Output `symbol-function' for SYMBOL.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
     (princ (ppp-symbol-function-to-string symbol))))
 
 ;;;###autoload
 (defun ppp-symbol-value (symbol)
   "Output `symbol-value' for SYMBOL.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+The variable `ppp-tail-newline' controls the final newline."
   (prog1 nil
     (princ (ppp-symbol-value-to-string symbol))))
 
 ;;;###autoload
 (defun ppp-alist-to-plist (alist &optional _notailnewline)
-  "Convert ALIST to plist.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline."
+  "Convert ALIST to a plist."
   (mapcan
    (lambda (elm)
      (let ((keyname (prin1-to-string (car elm))))
@@ -586,97 +616,99 @@ If NOTAILNEWLINE is non-nil, add no newline at tail newline."
              (cdr elm))))
    alist))
 
-(defun ppp--get-caller (&optional level)
-  "Get caller function and arguments from backtrace.
-If NOTAILNEWLINE is non-nil, add no newline at tail newline.
-Optional arguments LEVEL is pop level for backtrace."
-  (let ((trace-str (format "(%s)" (with-output-to-string (backtrace))))
-        trace)
-    (condition-case _err
-        (progn
-          (setq trace (cdr (read trace-str)))   ; drop `backtrace' symbol
-          (let (tmp)
-            (dotimes (_i (or level 1))
-              (while (listp (setq tmp (pop trace)))))
-            `(,tmp ,(car-safe trace))))
-      (invalid-read-syntax
-       '(:error invalid-read-syntax)))))
+(defun ppp--read-macro-form ()
+  "Read a Lisp form, offering the active region or form at point."
+  (read-from-minibuffer
+   "Macro form: "
+   (if (use-region-p)
+       (buffer-substring-no-properties (region-beginning) (region-end))
+     (thing-at-point 'sexp t))
+   read-expression-map t 'read-expression-history))
+
+(defun ppp--display-expansion (expansion)
+  "Display EXPANSION as formatted and fontified Emacs Lisp."
+  (let ((text (ppp-sexp-to-string expansion))
+        (buffer (get-buffer-create "*PPP Macro Expansion*")))
+    (with-current-buffer buffer
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert text))
+      (unless (derived-mode-p 'emacs-lisp-mode) (emacs-lisp-mode))
+      (goto-char (point-min))
+      (set-buffer-modified-p nil)
+      (read-only-mode 1))
+    (display-buffer buffer)))
+
+;;;###autoload
+(defun ppp-macroexpand-expression (form)
+  "Expand a macro call in FORM once and display the result."
+  (interactive (list (ppp--read-macro-form)))
+  (ppp--display-expansion (macroexpand-1 form)))
+
+;;;###autoload
+(defun ppp-macroexpand-all-expression (form)
+  "Expand macros throughout FORM and display the result."
+  (interactive (list (ppp--read-macro-form)))
+  (ppp--display-expansion (macroexpand-all form)))
+
+(defun ppp--log (package options format-message)
+  "Log a message for PACKAGE using OPTIONS.
+Call FORMAT-MESSAGE to produce the message if its level is enabled."
+  (let ((level (or (plist-get options :level) :debug))
+        (minimum (alist-get package ppp-minimum-warning-level-alist
+                            (alist-get t ppp-minimum-warning-level-alist))))
+    (when (<= (warning-numeric-level minimum) (warning-numeric-level level))
+      (let ((message-text (funcall format-message))
+            (buffer (get-buffer-create
+                     (or (plist-get options :buffer)
+                         (format ppp-debug-buffer-template package)))))
+        (with-current-buffer buffer
+          (unless (derived-mode-p 'emacs-lisp-mode) (emacs-lisp-mode))
+          (read-only-mode 1)
+          (let ((inhibit-read-only t)
+                (at-end (= (point) (point-max)))
+                (following-windows
+                 (cl-remove-if-not
+                  (lambda (window) (= (window-point window) (point-max)))
+                  (get-buffer-window-list buffer nil t))))
+            (save-excursion
+              (goto-char (point-max))
+              (when (plist-get options :break) (insert "\f\n"))
+              (insert (format (cadr (assq level warning-levels))
+                              (format warning-type-format package))
+                      "\n" message-text)
+              (unless (bolp) (insert "\n")))
+            (when at-end (goto-char (point-max)))
+            (dolist (window following-windows)
+              (set-window-point window (point-max)))))
+        (when (plist-get options :popup) (display-buffer buffer))
+        t))))
 
 ;;;###autoload
 (defmacro ppp-debug (&rest args)
-  "Output debug message to `flylint-debug-buffer'.
+  "Log a message using ARGS of the form (OPTIONS... PACKAGE FORMAT &rest VALUES).
+FORMAT and VALUES are passed to `format' when logging is enabled.
 
-ARGS accepts (KEYWORD-ARGUMENTS... PKG FORMAT &rest FORMAT-ARGS).
+The optional keyword arguments precede PACKAGE.
+:level sets the warning level and defaults to :debug.
+:buffer sets the log buffer and defaults to `ppp-debug-buffer-template'.
+:popup requests that the log buffer be displayed.
+:break inserts a page break before the message.
+The option `ppp-minimum-warning-level-alist' controls which levels log.
 
-Auto arguments:
-  PKG is symbol.
-  FORMAT and FORMAT-ARGS passed `format'.
-
-Keyword arguments:
-  If LEVEL is specified, output higher than
-  `ppp-minimum-warning-level--{{PKG}}' initialized `ppp-minimum-warning-level'.
-  LEVEL should be one of :debug, :warning, :error, or :emergency.
-  If LEVEL is omitted, assume :debug.
-  If BUFFER is specified, output that buffer.
-  If POPUP is non-nil, `display-buffer' debug buffer.
-  If BREAK is non-nil, output page break before output string.
-
-Note:
-  If use keyword arguments, must specified these before auto arguments.
-
-\(fn &key buffer level break PKG FORMAT &rest FORMAT-ARGS)"
+\(fn &key level buffer popup break PACKAGE FORMAT &rest VALUES)"
   (declare (indent defun))
-  (let (prop)
-    (cl-loop for (key val) on args by #'cddr
-             for rest on args by #'cddr
-             for key* = (eval key)
-             while (keywordp key*)
-             do (if (memq key* '(:level :buffer :popup :break))
-                    (setf (alist-get key* prop) (eval val))
-                  (error "Unknown keyword: %s" key*))
-             finally (progn
-                       (setf (alist-get :pkg prop) (eval (pop rest)))
-                       (setf (alist-get :format-raw prop) (pop rest))
-                       (setf (alist-get :format-args-raw prop) rest)))
-    (let* ((pkg             (alist-get :pkg prop))
-           (format-raw      (alist-get :format-raw prop))
-           (format-args-raw (alist-get :format-args-raw prop))
-           (level           (or (alist-get :level prop) :debug))
-           (buffer          (or (alist-get :buffer prop)
-                                (format ppp-debug-buffer-template pkg)))
-           (popup           (alist-get :popup prop))
-           (break           (alist-get :break prop)))
-      `(with-current-buffer (get-buffer-create ,buffer)
-         (special-mode)
-         (emacs-lisp-mode)
-         (when (<= (warning-numeric-level
-                    ,(alist-get pkg ppp-minimum-warning-level-alist
-                                (alist-get t ppp-minimum-warning-level-alist)))
-                   (warning-numeric-level ,level))
-           (prog1 t
-             (let ((inhibit-read-only t)
-                   (msg (format ,format-raw ,@format-args-raw))
-                   (scroll (equal (point) (point-max))))
-               (save-excursion
-                 (goto-char (point-max))
-                 (insert
-                  ,(if break "\f\n" "")
-                  ,(format (cadr (assq level warning-levels))
-                           (format warning-type-format pkg))
-                  ;; (seq-let (caller caller-args) (ppp--get-caller 2)
-                  ;;   (prin1-to-string caller)
-                  ;;   " "
-                  ;;   (prin1-to-string caller-args))
-                  "\n"
-                  msg)
-                 (unless (and (bolp) (eolp))
-                   (newline)))
-               (when scroll
-                 (goto-char (point-max))
-                 (set-window-point
-                  (get-buffer-window (current-buffer)) (point-max)))
-               ,(when popup
-                  '(display-buffer (current-buffer))))))))))
+  (let (options)
+    (while (keywordp (car args))
+      (let ((option (pop args)))
+        (unless (memq option '(:level :buffer :popup :break))
+          (error "Unknown PPP debug option: %S" option))
+        (unless args (error "Missing value for PPP debug option: %S" option))
+        (push option options)
+        (push (pop args) options)))
+    (unless (cdr args) (error "PPP debug requires a package and a format"))
+    `(ppp--log ,(car args) (list ,@(nreverse options))
+               (lambda () (format ,@(cdr args))))))
 
 (provide 'ppp)
 

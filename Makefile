@@ -23,13 +23,13 @@ REPO_NAME    := ppp.el
 TESTFILE     := ppp-tests.el
 
 EMACS        ?= emacs
-ELS          := $(shell cask files)
+ELS          := $(PACKAGE_NAME).el
 
 GIT_HOOKS    := pre-commit
 
 ##################################################
 
-.PHONY: all help test clean
+.PHONY: all help build lint test clean
 
 all: git-hook help
 
@@ -43,20 +43,22 @@ help:
 	$(info Commands)
 	$(info ========)
 	$(info   - make          # Install git-hook to your local .git folder)
+	$(info   - make build    # Byte-compile $(PACKAGE_NAME))
+	$(info   - make lint     # Run checkdoc and package-lint)
 	$(info   - make test     # Test $(PACKAGE_NAME))
 	$(info )
 	$(info Cleaning)
 	$(info ========)
 	$(info   - make clean    # Clean compiled files, docker conf files)
 	$(info )
-	$(info This Makefile required `cask`)
+	$(info Testing requires `cask`. Linting requires `package-lint`.)
 	$(info See https://github.com/$(REPO_USER)/$(REPO_NAME)#contribution)
 	$(info )
 
 ##############################
 
-%.elc: %.el .cask
-	cask exec $(EMACS) -Q --batch -f batch-byte-compile $<
+%.elc: %.el
+	$(EMACS) -Q --batch --eval '(setq byte-compile-error-on-warn t)' -f batch-byte-compile $<
 
 .cask: Cask
 	cask install
@@ -66,8 +68,12 @@ help:
 
 build: $(ELS:%.el=%.elc)
 
-test: build
-	cask exec $(EMACS) -Q --batch -l $(TESTFILE) -f cort-test-run
+lint: build
+	$(EMACS) -Q --batch -l checkdoc $(ELS) -f checkdoc-batch $(TESTFILE) -f checkdoc-batch
+	$(EMACS) -Q --batch --eval '(progn (package-initialize) (setq package-lint-batch-fail-on-warnings t))' -l package-lint -f package-lint-batch-and-exit $(ELS)
+
+test: build .cask
+	cask exec $(EMACS) -Q --batch -L . -l $(TESTFILE) -f cort-test-run -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -rf $(ELS:%.el=%.elc) .cask

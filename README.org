@@ -122,7 +122,13 @@ Just use below functions/macros.
 - ppp-symbol-value
 - ppp-debug
 
-And those ~*-to-string~ macros.
+The corresponding ~*-to-string~ functions and macros return formatted text.
+The ~ppp-tail-newline~ variable controls the final newline.
+
+In an Emacs Lisp buffer, run ~M-x ppp-buffer~ to format Lisp in the accessible
+part of the buffer. Run ~M-x ppp-macroexpand-expression~ for one step or
+~M-x ppp-macroexpand-all-expression~ to expand nested macros as well. Both prompt
+for a form and show the result in ~*PPP Macro Expansion*~.
 
 * Customize
 #+begin_src emacs-lisp
@@ -189,7 +195,9 @@ Below operation flow is recommended.
   # <edit loop>
   emacs ppp.el                      # Edit something you want
 
-  make test                         # Test package via multi version Emacs
+  make build                        # Byte-compile with warnings as errors
+  make lint                         # Run checkdoc and package-lint
+  make test                         # Run unit tests with Cask
   git commit -am "brabra"           # Commit (auto-run test before commit)
   # </edit loop>
 

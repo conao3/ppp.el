@@ -335,7 +335,7 @@ leaf")))
             (\"M-o\" . isearch-moccur)
             (\"M-O\" . isearch-moccur-all)))))")))
 
-(cort-deftest-with-equal ppp/ppp-leaf
+(cort-deftest-with-equal ppp/ppp-leaf-final-newline
   '(
     ((let ((ppp-tail-newline t))
        (ppp-sexp-to-string
@@ -421,6 +421,12 @@ leaf")))
         (should (string-prefix-p "(foo)\n(if t\n    1 2)\n" text))
         (ppp-buffer)
         (should (equal text (buffer-string)))))))
+
+(ert-deftest ppp-buffer-indents-lisp-in-a-plain-buffer ()
+  (with-temp-buffer
+    (insert "(foo) (if t 1 2)")
+    (ppp-buffer)
+    (should (equal (buffer-string) "(foo)\n(if t\n    1 2)"))))
 
 (ert-deftest ppp-buffer-owns-its-debug-overlays ()
   (let ((ppp-debug t)

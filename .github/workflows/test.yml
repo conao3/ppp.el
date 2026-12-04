@@ -21,11 +21,21 @@ jobs:
           - 'snapshot'
     steps:
     - uses: actions/checkout@v7.0.1
-    - uses: actions/setup-python@v7.1.0
     - uses: purcell/setup-emacs@v8.0
       with:
         version: ${{ matrix.emacs_version }}
-    - uses: cask/setup-cask@v1.1.0
+
+    - name: Fetch test dependencies
+      run: |
+        fetch_dependency() {
+          git init -q "$1"
+          git -C "$1" fetch -q --depth=1 "$2" "$3"
+          git -C "$1" checkout -q --detach FETCH_HEAD
+        }
+        fetch_dependency "$RUNNER_TEMP/cort" https://github.com/conao3/cort.el.git 7aaa4b73fa95f6be82429375c3e326e8b7b88a58
+        fetch_dependency "$RUNNER_TEMP/ansi" https://github.com/rejeep/ansi.el.git 584be727097c9e34638d8c6161560de60202fb18
 
     - name: Run tests
+      env:
+        TEST_LOAD_PATH: ${{ runner.temp }}/cort ${{ runner.temp }}/ansi
       run: make test

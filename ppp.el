@@ -407,7 +407,11 @@ newline and indentation, respectively."
   (delete-region (point) (progn (ppp--skip-spaces-backward) (point)))
   (when ppp-tail-newline (goto-char (point-max)) (ppp--insert "\n"))
   (when ppp-optional-newline (goto-char (point-min)) (ppp-add-newline-after-op))
-  (when ppp-indent (indent-region (point-min) (point-max))))
+  (when ppp-indent
+    (let ((indent-line-function #'lisp-indent-line)
+          (indent-region-function (and (eq indent-line-function #'lisp-indent-line)
+                                       indent-region-function)))
+      (indent-region (point-min) (point-max)))))
 
 (defun ppp-pp-buffer ()
   "Prettify the current buffer with printed representation of a Lisp object.
@@ -608,7 +612,7 @@ The variable `ppp-tail-newline' controls the final newline."
 ;;;###autoload
 (defun ppp-alist-to-plist (alist &optional _notailnewline)
   "Convert ALIST to a plist."
-  (mapcan
+  (cl-mapcan
    (lambda (elm)
      (let ((keyname (prin1-to-string (car elm))))
        (list (intern

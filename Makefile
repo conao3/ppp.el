@@ -27,6 +27,15 @@ ELS          := $(PACKAGE_NAME).el
 
 GIT_HOOKS    := pre-commit
 
+# Use Cask unless the caller provides the directories containing the test dependencies.
+TEST_LOAD_PATH ?=
+ifeq ($(strip $(TEST_LOAD_PATH)),)
+TEST_EMACS = cask exec $(EMACS)
+TEST_SETUP = .cask
+else
+TEST_EMACS = $(EMACS) $(addprefix -L ,$(TEST_LOAD_PATH))
+endif
+
 ##################################################
 
 .PHONY: all help build lint test clean
@@ -72,8 +81,8 @@ lint: build
 	$(EMACS) -Q --batch -l checkdoc $(ELS) -f checkdoc-batch $(TESTFILE) -f checkdoc-batch
 	$(EMACS) -Q --batch --eval '(progn (package-initialize) (setq package-lint-batch-fail-on-warnings t))' -l package-lint -f package-lint-batch-and-exit $(ELS)
 
-test: build .cask
-	cask exec $(EMACS) -Q --batch -L . -l $(TESTFILE) -f cort-test-run -f ert-run-tests-batch-and-exit
+test: build $(TEST_SETUP)
+	$(TEST_EMACS) -Q --batch -L . -l $(TESTFILE) -f cort-test-run -f ert-run-tests-batch-and-exit
 
 clean:
 	rm -rf $(ELS:%.el=%.elc) .cask

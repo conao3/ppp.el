@@ -38,11 +38,6 @@
 (require 'cl-lib)
 
 
-;;; Initialize indent width of leaf and use-package
-(put 'leaf 'lisp-indent-function 'defun)
-(put 'use-package 'lisp-indent-function 'defun)
-
-
 (defgroup ppp nil
   "Extended pretty printer for Emacs Lisp."
   :prefix "ppp-"
@@ -64,10 +59,15 @@ Element at the top of the list takes precedence.
 Format:
   FORMAT  := (SPEC*)
   SPEC    := (LEVEL . SYMBOLS)
-  LEVEL   := <integer> | <lambda>
+  LEVEL   := <nonnegative integer> | <function> | nil
   SYMBOLS := (<symbol>*)
 
-Duplicate LEVEL is accepted."
+An integer places a line break after that many arguments.  A
+function is called with no arguments and point after the operator.
+An explicit nil disables special line breaks for those symbols.
+If a symbol has no entry, PPP also honors nonnegative integers
+in its indentation property (the symbol `lisp-indent-function').
+Emacs handles final indentation separately."
   :group 'ppp
   :type 'sexp)
 
@@ -227,13 +227,42 @@ With ARG, do this that many times.  See `up-list'."
 ;;; Small utility
 
 (defun ppp--get-indent (op)
-  "Get indent for OP."
-  (or (car
-       (cl-find-if
-        (lambda (elm) (memq op (cdr elm)))
-        ppp-indent-spec))
-      (when (symbolp op)
-        (plist-get (symbol-plist op) 'lisp-indent-function))))
+  "Get the PPP line-breaking rule for OP."
+  (let ((entry (cl-find-if (lambda (item) (memq op (cdr item)))
+                           ppp-indent-spec)))
+    (if entry
+        (car entry)
+      (let ((method (and (symbolp op) (get op 'lisp-indent-function))))
+        ;; An Emacs indentation function takes two arguments, not zero.
+        (and (integerp method) method)))))
+
+;; This option exists on newer Emacs releases.
+(defvar lisp-indent-local-overrides)
+
+(defun ppp--lisp-indent-function (indent-point state)
+  "Indent at INDENT-POINT in STATE with PPP's default declaration style."
+  (let ((op (save-excursion
+              (goto-char (nth 1 state))
+              (when (eq (char-after) ?\()
+                (forward-char)
+                (skip-syntax-forward " ")
+                (cond ((looking-at-p "leaf\\_>") 'leaf)
+                      ((looking-at-p "use-package\\_>") 'use-package))))))
+    (if (and op (nth 2 state)
+             (not (or (get op 'lisp-indent-function)
+                      (get op 'lisp-indent-hook)
+                      (assq op (bound-and-true-p lisp-indent-local-overrides)))))
+        (lisp-indent-defform state indent-point)
+      (lisp-indent-function indent-point state))))
+
+(defmacro ppp--with-lisp-indent (&rest body)
+  "Run BODY with PPP's fallback indentation for package declarations."
+  (declare (indent 0) (debug t))
+  `(let ((lisp-indent-function
+          (if (eq lisp-indent-function #'lisp-indent-function)
+              #'ppp--lisp-indent-function
+            lisp-indent-function)))
+     ,@body))
 
 (defun ppp--skip-spaces-forward ()
   "Skip spaces forward."
@@ -264,10 +293,10 @@ With ARG, do this that many times.  See `up-list'."
           t)))))
 
 (defun ppp--ensure-line-break ()
-  "Insert a newline unless one or a closing parenthesis follows point."
+  "Insert a newline before the next form, keeping inline comments intact."
   (unless (save-excursion
             (skip-chars-forward " \t")
-            (memq (char-after) '(?\) ?\n)))
+            (or (eobp) (looking-at-p "\\s)\\|[;\n]")))
     (insert "\n")))
 
 (defun ppp--add-newline-after-sexp (nsexp)
@@ -295,10 +324,11 @@ Return t if scan succeeded and return nil if scan failed."
            (ppp--down-list) (ppp--debug-ov-move 4)
            (ppp--forward-sexp) (ppp--debug-ov-move 4)
            (prog1 t
-             (delete-region
-              (point)
-              (progn (ppp--skip-spaces-forward) (point))))
-           (ppp--insert " ")
+             (let ((start (point)))
+               (ppp--skip-spaces-forward)
+               (unless (eq (char-after) ?\;)
+                 (delete-region start (point))
+                 (unless (looking-at-p "\\s)") (insert " ")))))
            (ppp--up-list) (ppp--debug-ov-move 4)))))
 
 (defun ppp--add-newline-for-leaf ()
@@ -308,7 +338,8 @@ Return t if scan succeeded and return nil if scan failed."
     (ppp--forward-sexp) (ppp--debug-ov-move)
     (ppp--skip-spaces-forward) (ppp--debug-ov-move))
    (let (key)
-     (while (let ((sexp (sexp-at-point)))
+     (while (let ((sexp (unless (or (eobp) (looking-at-p "\\s)"))
+                          (sexp-at-point))))
               (and
                (cond
                 ((keywordp sexp)
@@ -353,8 +384,8 @@ Return t if scan succeeded and return nil if scan failed."
        (insert (prin1-to-string ,form)))
      (goto-char (point-min))
      (ppp--debug-ov-make)
-     (save-excursion
-       ,@body)
+     (ppp--with-lisp-indent
+       (save-excursion ,@body))
      (buffer-substring-no-properties (point-min) (point-max))))
 
 ;;;###autoload
@@ -366,7 +397,25 @@ newline and indentation, respectively."
   (atomic-change-group
     (goto-char (point-min))
     (ppp--debug-ov-make)
-    (ppp--format-buffer)))
+    (ppp--with-lisp-indent
+      (ppp--format-buffer))))
+
+;;;###autoload
+(defun ppp-region (start end)
+  "Pretty-print complete Lisp forms between START and END.
+When called interactively, format the active region.  Text outside
+the region is unchanged.  Honor `ppp-tail-newline' and `ppp-indent'."
+  (interactive
+   (if (use-region-p)
+       (list (region-beginning) (region-end))
+     (user-error "No active region")))
+  (unless (= start end)
+    (save-excursion
+      (save-restriction
+        (narrow-to-region start end)
+        (with-syntax-table emacs-lisp-mode-syntax-table
+          (check-parens)
+          (ppp-buffer))))))
 
 (defun ppp--format-buffer ()
   "Pretty-print the accessible buffer using the existing debug overlays."
@@ -376,13 +425,12 @@ newline and indentation, respectively."
       (let* ((op (sexp-at-point))
              (indent (ppp--get-indent op)))
         (cond
-         ((or (and (functionp indent) (not (= ptr (point))))
-              (and (symbolp indent) (not (memq indent '(nil defun))) (not (= ptr (point)))))
+         ((and (functionp indent) (not (= ptr (point))))
           (and
            (ppp--forward-sexp) (ppp--debug-ov-move)
-           (funcall (if (functionp indent) indent (symbol-function indent))))
+           (funcall indent))
           (setq ptr (point)))
-         ((and (integerp indent) (not (= ptr (point))))
+         ((and (natnump indent) (not (= ptr (point))))
           (and
            (ppp--forward-sexp) (ppp--debug-ov-move)
            (ppp--add-newline-after-sexp indent))
@@ -438,7 +486,8 @@ newline and indentation, respectively."
       (insert ?\n) (ppp--debug-ov-move))
      (t (goto-char (point-max)) (ppp--debug-ov-move))))
   (goto-char (point-min)) (ppp--debug-ov-move)
-  (indent-sexp))
+  (ppp--with-lisp-indent
+    (indent-sexp)))
 
 (defun ppp-add-newline-after-op ()
   "Add newline after `ppp-add-newline-after-op-list' sexp."
@@ -655,13 +704,23 @@ The variable `ppp-tail-newline' controls the final newline."
   (interactive (list (ppp--read-macro-form)))
   (ppp--display-expansion (macroexpand-all form)))
 
+;;;###autoload
+(defun ppp-debug-enabled-p (package &optional level)
+  "Return non-nil if PACKAGE logs messages at LEVEL.
+LEVEL defaults to :debug.  Consult the current value of
+`ppp-minimum-warning-level-alist', just as `ppp-debug' does."
+  (let ((level (or level :debug))
+        (minimum (alist-get package ppp-minimum-warning-level-alist
+                            (alist-get t ppp-minimum-warning-level-alist))))
+    (unless (assq level warning-levels)
+      (error "Unknown PPP debug level: %S" level))
+    (<= (warning-numeric-level minimum) (warning-numeric-level level))))
+
 (defun ppp--log (package options format-message)
   "Log a message for PACKAGE using OPTIONS.
 Call FORMAT-MESSAGE to produce the message if its level is enabled."
-  (let ((level (or (plist-get options :level) :debug))
-        (minimum (alist-get package ppp-minimum-warning-level-alist
-                            (alist-get t ppp-minimum-warning-level-alist))))
-    (when (<= (warning-numeric-level minimum) (warning-numeric-level level))
+  (let ((level (or (plist-get options :level) :debug)))
+    (when (ppp-debug-enabled-p package level)
       (let ((message-text (funcall format-message))
             (buffer (get-buffer-create
                      (or (plist-get options :buffer)
@@ -694,7 +753,7 @@ Call FORMAT-MESSAGE to produce the message if its level is enabled."
 FORMAT and VALUES are passed to `format' when logging is enabled.
 
 The optional keyword arguments precede PACKAGE.
-:level sets the warning level and defaults to :debug.
+:level is evaluated at runtime and defaults to :debug.
 :buffer sets the log buffer and defaults to `ppp-debug-buffer-template'.
 :popup requests that the log buffer be displayed.
 :break inserts a page break before the message.

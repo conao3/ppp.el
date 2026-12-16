@@ -126,9 +126,24 @@ The corresponding ~*-to-string~ functions and macros return formatted text.
 The ~ppp-tail-newline~ variable controls the final newline.
 
 In an Emacs Lisp buffer, run ~M-x ppp-buffer~ to format Lisp in the accessible
-part of the buffer. Run ~M-x ppp-macroexpand-expression~ for one step or
-~M-x ppp-macroexpand-all-expression~ to expand nested macros as well. Both prompt
-for a form and show the result in ~*PPP Macro Expansion*~.
+part of the buffer, or select complete forms and run ~M-x ppp-region~ to format
+just the selection. Both use ~ppp-tail-newline~ to decide whether to end the
+formatted text with a newline.
+
+Run ~M-x ppp-macroexpand-expression~ for one step of macro expansion or
+~M-x ppp-macroexpand-all-expression~ to expand nested macros as well. Both
+prompt for a form and show the result in ~*PPP Macro Expansion*~.
+
+Use ~ppp-debug-enabled-p~ to check the current logging threshold before
+doing expensive preparation for a message. The ~:level~ argument to
+~ppp-debug~ can also be computed at runtime, and the format and value
+expressions are skipped when that level is disabled.
+
+#+begin_src emacs-lisp
+  (when (ppp-debug-enabled-p 'my-package :debug)
+    (let ((details (my-package-collect-details)))
+      (ppp-debug 'my-package "Details: %S" details)))
+#+end_src
 
 * Customize
 #+begin_src emacs-lisp
@@ -150,6 +165,14 @@ for a form and show the result in ~*PPP Macro Expansion*~.
     :group 'ppp
     :type 'sexp)
 #+end_src
+
+To customize line breaking, add entries to ~ppp-indent-spec~. The first
+matching entry wins. Use a nonnegative integer for the number of arguments
+before a line break, a zero-argument function for a custom line-breaking
+rule, or ~nil~ to disable PPP's special breaks for an operator. Emacs
+handles the final indentation separately. PPP uses defun-style indentation
+for ~leaf~ and ~use-package~ when those operators have no indentation of
+their own, without changing their indentation outside PPP.
 
 * Information
 ** Donation

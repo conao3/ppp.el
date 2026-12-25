@@ -518,6 +518,28 @@ leaf")))
     (ppp-buffer)
     (should (equal (buffer-string) "(foo)\n(if t\n    1 2)"))))
 
+(ert-deftest ppp-buffer-leaves-point-before-the-formatted-form ()
+  (dolist (ppp-tail-newline '(t nil))
+    (with-temp-buffer
+      (emacs-lisp-mode)
+      (insert "(foo (bar) (baz))")
+      (ppp-buffer)
+      (should (= (point) (point-min)))
+      (should (equal (read (current-buffer)) '(foo (bar) (baz)))))))
+
+(ert-deftest ppp-formatting-emits-no-messages ()
+  (let ((messages (lambda ()
+                    (with-current-buffer (get-buffer-create "*Messages*")
+                      (buffer-string)))))
+    (let ((before (funcall messages)))
+      (ppp-sexp-to-string '(foo (bar) (baz)))
+      (should (equal (funcall messages) before))
+      (with-temp-buffer
+        (emacs-lisp-mode)
+        (insert "(foo (bar) (baz))")
+        (ppp-buffer))
+      (should (equal (funcall messages) before)))))
+
 (ert-deftest ppp-region-formats-only-the-selection ()
   (with-temp-buffer
     (emacs-lisp-mode)

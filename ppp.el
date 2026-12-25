@@ -458,8 +458,12 @@ the region is unchanged.  Honor `ppp-tail-newline' and `ppp-indent'."
   (when ppp-indent
     (let ((indent-line-function #'lisp-indent-line)
           (indent-region-function (and (eq indent-line-function #'lisp-indent-line)
-                                       indent-region-function)))
-      (indent-region (point-min) (point-max)))))
+                                       indent-region-function))
+          ;; Hide the progress messages of `indent-region'.
+          (inhibit-message t)
+          (message-log-max nil))
+      (indent-region (point-min) (point-max)))
+    (goto-char (point-min))))
 
 (defun ppp-pp-buffer ()
   "Prettify the current buffer with printed representation of a Lisp object.

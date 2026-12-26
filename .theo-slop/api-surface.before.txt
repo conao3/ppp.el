@@ -1,0 +1,38 @@
+defgroup ppp
+defcustom ppp-indent-spec
+defcustom ppp-add-newline-after-op-list
+defcustom ppp-escape-newlines
+defcustom ppp-debug-buffer-template
+defcustom ppp-minimum-warning-level-alist
+defvar ppp-optional-newline
+defvar ppp-tail-newline
+defvar ppp-indent
+defvar ppp-debug
+defvar-local ppp-debug-ovs
+defvar ppp-debug-palette
+defun ppp-buffer ()
+defun ppp-region (start end)
+defun ppp-pp-buffer ()
+defun ppp-add-newline-after-op ()
+defun ppp-sexp-to-string (form)
+defmacro ppp-macroexpand-to-string (form)
+defmacro ppp-macroexpand-all-to-string (form)
+defun ppp-list-to-string (form)
+defun ppp-plist-to-string (form)
+defun ppp-alist-to-string (form)
+defun ppp-symbol-function-to-string (symbol)
+defun ppp-symbol-value-to-string (symbol)
+defun ppp-sexp (form)
+defmacro ppp-macroexpand (form)
+defmacro ppp-macroexpand-all (form)
+defun ppp-list (form)
+defun ppp-plist (form)
+defun ppp-alist (form)
+defun ppp-symbol-function (symbol)
+defun ppp-symbol-value (symbol)
+defun ppp-alist-to-plist (alist &optional _notailnewline)
+defun ppp-macroexpand-expression (form)
+defun ppp-macroexpand-all-expression (form)
+defun ppp-debug-enabled-p (package &optional level)
+defmacro ppp-debug (&rest args)
+(provide 'ppp)

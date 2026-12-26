@@ -1,0 +1,40 @@
+{
+  "base": "acaffc3e9c79c8d8b37b584c033ce7a5ca7cc9c2",
+  "environment": "Codex Cloud VM, Debian 13 x86_64, GNU Emacs 30.1",
+  "dependencies": {
+    "cort": "7aaa4b73fa95f6be82429375c3e326e8b7b88a58",
+    "ansi": "584be727097c9e34638d8c6161560de60202fb18"
+  },
+  "command": "make test EMACS=/tmp/ppp26865/emacs TEST_LOAD_PATH=\"/tmp/ppp26865/cort /tmp/ppp26865/ansi\"",
+  "scope": "Wall seconds per fresh make and Emacs process, after byte compilation and dependency setup",
+  "runs": 10,
+  "cort_passed_per_run": 21,
+  "ert_passed_per_run": 19,
+  "failed_runs": 0,
+  "observed_flakes": [],
+  "exit_codes": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "wall_seconds": [
+    0.250618,
+    0.182835,
+    0.191468,
+    0.231444,
+    0.215654,
+    0.208945,
+    0.20233,
+    0.280983,
+    0.231156,
+    0.194254
+  ],
+  "median_seconds": 0.2122995
+}

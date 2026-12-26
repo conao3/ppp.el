@@ -158,36 +158,6 @@ With ARG, do it that many times.  See `forward-sexp'."
           (not (equal prev (point))))
       (scan-error nil))))
 
-(defun ppp--backward-sexp (&optional arg)
-  "Move backward across one balanced expression (sexp).
-With ARG, do it that many times.  See `backward-sexp'."
-  (let ((prev (point)))
-    (condition-case _
-        (progn
-          (apply #'backward-sexp `(,arg))
-          (not (equal prev (point))))
-      (scan-error nil))))
-
-(defun ppp--forward-list (&optional arg)
-  "Move forward across one balanced group of parentheses.
-With ARG, do it that many times.  See `forward-list'."
-  (let ((prev (point)))
-    (condition-case _
-        (progn
-          (apply #'forward-list `(,arg))
-          (not (equal prev (point))))
-      (scan-error nil))))
-
-(defun ppp--backward-list (&optional arg)
-  "Move backward across one balanced group of parentheses.
-With ARG, do it that many times.  See `backward-list'."
-  (let ((prev (point)))
-    (condition-case _
-        (progn
-          (apply #'backward-list `(,arg))
-          (not (equal prev (point))))
-      (scan-error nil))))
-
 (defun ppp--down-list (&optional arg)
   "Move forward down one level of parentheses.
 With ARG, do this that many times.  See `down-list'."
@@ -195,16 +165,6 @@ With ARG, do this that many times.  See `down-list'."
     (condition-case _
         (progn
           (apply #'down-list `(,arg))
-          (not (equal prev (point))))
-      (scan-error nil))))
-
-(defun ppp--backward-up-list (&optional arg)
-  "Move backward out of one level of parentheses.
-With ARG, do this that many times.  See `backward-up-list'."
-  (let ((prev (point)))
-    (condition-case _
-        (progn
-          (apply #'backward-up-list `(,arg))
           (not (equal prev (point))))
       (scan-error nil))))
 
@@ -270,9 +230,14 @@ With ARG, do this that many times.  See `up-list'."
     (skip-chars-forward " \t\n")))
 
 (defun ppp--skip-spaces-backward ()
-  "Skip spaces backward."
+  "Skip spaces backward, stopping after whitespace escaped by a backslash."
   (prog1 t
-    (skip-chars-backward " \t\n")))
+    (when (and (< (skip-chars-backward " \t\n") 0)
+               (cl-oddp (save-excursion (skip-chars-backward "\\\\")))
+               ;; A backslash at the end of a comment escapes nothing.
+               (not (nth 4 (save-excursion
+                             (parse-partial-sexp (point-min) (point))))))
+      (forward-char))))
 
 
 ;;; ppp-sexp
@@ -518,7 +483,7 @@ the region is unchanged.  Honor `ppp-tail-newline' and `ppp-indent'."
 The variable `ppp-tail-newline' controls the final newline.
 See `ppp-sexp' to get more info."
   (with-ppp--working-buffer form
-    (ppp-buffer)))
+    (ppp--format-buffer)))
 
 ;;;###autoload
 (defmacro ppp-macroexpand-to-string (form)

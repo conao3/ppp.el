@@ -1,0 +1,74 @@
+{
+  "stage": 2,
+  "pinned_commit": "253141b11ebbc8a7d35abd062a24e91ab4659792",
+  "summary": {
+    "survived": 4,
+    "disproved": 3,
+    "vetoed": 0
+  },
+  "verification": "GNU Emacs 30.1 with a byte-compiled scratch copy and both baseline dependency pins passed 21 Cort cases and 19 ERT tests. All 38 API inventory entries remain unchanged. No intentional timeout or cancellation sleeps were found. No source, test or workflow changes.",
+  "findings": [
+    {
+      "id": "F1",
+      "verdict": "survived",
+      "title": "Escaped trailing space corrupts data",
+      "location": "ppp.el:272-275,442-456 and ppp-tests.el:455-465",
+      "evidence": "With x bound to (intern \"x \"), (eq x (read (ppp-sexp-to-string x))) returned nil. The backward scan deletes the escaped space and leaves a backslash quoting the final newline. With ppp-tail-newline nil the reader signaled end-of-file. (list x (list 1)) failed equality with both settings. An internal space round-tripped, as in the existing test. Preserve escaped whitespace at both boundaries, including backslash parity. Check the shared trimming callers in the package handler and ppp-pp-buffer."
+    },
+    {
+      "id": "F2",
+      "verdict": "survived",
+      "title": "Four unused private movement functions",
+      "location": "ppp.el:161-189,201-209",
+      "evidence": "A tracked-tree search outside the audit found only the definitions of ppp--backward-sexp, ppp--forward-list, ppp--backward-list and ppp--backward-up-list. No autoloads, callback references, constructed names or documented uses were found. All four are private and absent from the API inventory. Keep ppp--forward-sexp, ppp--down-list and ppp--up-list with their movement and scan-error checks. External use of private names cannot be excluded."
+    },
+    {
+      "id": "F3",
+      "verdict": "disproved",
+      "title": "Scanner consolidation is speculative",
+      "location": "ppp.el:420-493",
+      "evidence": "Both branches are live. The main scanner interleaves operator dispatch with movement, then trims and optionally indents the region. Public ppp-pp-buffer uses direct insert calls and finishes with indent-sexp. The shared whitespace bug warrants a focused fix under F1. No separate failure or measured benefit justifies restructuring both scanners."
+    },
+    {
+      "id": "F4",
+      "verdict": "disproved",
+      "title": "Grouping loop replacement is low signal",
+      "location": "ppp.el:47-55,314-316,368-370 and ppp-tests.el:183-215,398-399",
+      "evidence": "The loop matches the helper with argument 2, but both implementations are live. The default setq and setf entries require a zero-argument callback and examples print its name. Direct substitution breaks arity. Delegating inside the callback replaces one line without fixing a defect."
+    },
+    {
+      "id": "F5",
+      "verdict": "survived",
+      "title": "First debug overlay set is discarded unused",
+      "location": "ppp.el:372-401,520-521,543-573",
+      "evidence": "Tracing ppp--debug-ov-make during (ppp-sexp-to-string '(foo)) with ppp-debug enabled showed 0 to 5 overlays then 5 to 5. All five old overlays were detached on the second return. No formatting happens between resets. Only the redundant initialization on this path is dead work. Preserve initialization for list and plist printers, direct buffer and region callers, and cleanup when debugging is off. No speedup claimed."
+    },
+    {
+      "id": "F6",
+      "verdict": "disproved",
+      "title": "Comment-only changes lack impact",
+      "location": "ppp.el:306,474",
+      "evidence": "The RES note describes the zero-iteration result of dotimes correctly. The message is already commented out and cannot emit output. Neither affects execution or misstates behavior. Reject standalone comment churn."
+    },
+    {
+      "id": "F7",
+      "verdict": "survived",
+      "title": "Second buffer assertion misses absent overlays",
+      "location": "ppp-tests.el:563-590",
+      "evidence": "An in-memory cl-letf wrapper skipped ppp--debug-ov-make only for the buffer containing (foo). The skip was observed and ppp-buffer-owns-its-debug-overlays still passed. cl-every accepts nil. Assert the second count against the palette length before checking ownership. Keep the first buffer identity and cleanup checks. This is a test defect, not evidence that production creation fails."
+    }
+  ],
+  "additional_leads": [
+    {
+      "id": "10wh.md",
+      "verdict": "disproved",
+      "evidence": "The 180-car fixture is faster, but returning nil for an opening parenthesis is observable. With ppp-indent-spec set to (list (list (lambda () (cl-incf calls)) nil)), printing (foo x) ran the callback zero times originally and once under the proposed binding. nil is a valid symbol for memq at lines 231-238 and 501. A fresh uninterned placeholder measured 2.078x geometric mean (95% lower endpoint 2.018x, ten pairs after warmup, identical text and read-back), but that global substitution also covers the package reader at line 347. No general replacement is approved. Preserve real nil, reader syntax, custom dispatch and package keywords."
+    },
+    {
+      "id": "ci-wins.md",
+      "verdict": "disproved",
+      "evidence": "The workflow fetches distinct pinned dependencies sequentially. The three reported ratios are about 1.86x, 1.16x and 1.87x for fetches alone. The middle trial misses the threshold and none measures full job speedup. Network timings cannot guarantee a deterministic test reduction. No workflow change warranted. Both action tags match actions.lock."
+    }
+  ],
+  "WORKFLOW_ACTIONS_LOCK_NEEDED": "no"
+}

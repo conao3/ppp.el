@@ -1,5 +1,4 @@
 #+author: conao3
-#+date: <2019-12-07 Sat>
 
 #+html: <p align="center"><img src="docs/assets/banner.png" alt="ppp.el: Extended pretty printer for Emacs Lisp" width="880"></p>
 
@@ -7,244 +6,109 @@
 
 #+html: <p align="center"><a href="https://elispore.conao3.com/?q=repo:conao3/ppp.el"><img src="https://img.shields.io/static/v1?label=elispore&message=ppp.el&color=c96442" alt="Elispore"></a> <a href="https://github.com/conao3/ppp.el/releases"><img src="https://img.shields.io/github/v/tag/conao3/ppp.el" alt="Latest tag"></a> <a href="LICENSE"><img src="https://img.shields.io/github/license/conao3/ppp.el" alt="License"></a> <a href="ppp.el"><img src="https://img.shields.io/badge/Emacs-25.1%2B-7F5AB6" alt="Emacs 25.1+"></a> <a href="https://github.com/conao3/ppp.el/stargazers"><img src="https://img.shields.io/github/stars/conao3/ppp.el?style=flat" alt="GitHub stars"></a></p>
 
-#+html: <p align="center"><a href="#install">Install</a> | <a href="#usage">Usage</a> | <a href="#customize">Customize</a> | <a href="#license">License</a></p>
+#+html: <p align="center"><a href="#quick-start">Quick Start</a> | <a href="#before-after">Before / After</a> | <a href="#usage">Usage</a> | <a href="#customize">Customize</a> | <a href="#license">License</a></p>
 
 #+html: <h1>ppp.el</h1>
 
-* Table of Contents
-- [[#description][Description]]
-- [[#install][Install]]
-- [[#usage][Usage]]
-- [[#customize][Customize]]
-- [[#syntaxes][Syntaxes]]
-- [[#information][Information]]
-  - [[#donation][Donation]]
-  - [[#community][Community]]
-  - [[#contribution][Contribution]]
-  - [[#migration][Migration]]
-  - [[#license][License]]
-  - [[#author][Author]]
-  - [[#contributors][Contributors]]
-  - [[#special-thanks][Special Thanks]]
+Emacs's built-in =pp.el= prints a value and then returns the same string, duplicating output in =*scratch*=, flattening plists onto a single line, and splitting =lambda= argument lists awkwardly. =ppp.el= formats S-expressions, plists, alists, lists, and macroexpansions with clean Lisp indentation, prints via =princ= (returning =nil=), and offers =*-to-string= helpers plus leveled debug logging.
 
-* Description
-Extended pretty printer for Emacs Lisp.
+* Quick Start
 
-Builtin [[https://github.com/emacs-mirror/emacs/blob/master/lisp/emacs-lisp/pp.el][pp.el]] function ~princ~ and return its string.
-When I use these functions in ~*scratch*~, return value is redundant.
-See this example or eval this by ~C-j~ in ~*scratch*~ on your hand.
+Requires Emacs 25.1+.
 
 #+begin_src emacs-lisp
-  (pp '(mapcar
-        (lambda (str)
-          (message str))
-        (buffer-list)))
-  (mapcar
-   (lambda
-     (str)
-     (message str))
-   (buffer-list))
-  "(mapcar
-   (lambda
-     (str)
-     (message str))
-   (buffer-list))
-  "
+;; With leaf
+(leaf ppp :ensure t)
 
-  (pp '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
-  (:plist-key1 value1 :plist-key2 value2 :plist-key3 value3)
-  "(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3)
-  "
+;; Or with use-package
+(use-package ppp :ensure t)
 #+end_src
 
-This ppp.el is return values via only ~princ~.
-If you want those string, you can use ~with-output-to-string~.
-This is proper way in Lisp convention.
+* Before / After
 
-(But we have prepareted ~*-to-string~ macros,
-so you want formatted string, you can use those macros!)
-
-Below snippet is typical example ppp.el usage in ~*scratch~.
+Built-in =pp= evaluated with =C-j= in =*scratch*=:
 
 #+begin_src emacs-lisp
-  (ppp-sexp '(mapcar
-              (lambda (str)
-                (message str))
-              (buffer-list)))
-  (mapcar
-   (lambda (str)
-     (message str))
-   (buffer-list))
-  nil
+(pp '(mapcar (lambda (str) (message str)) (buffer-list)))
+;; Prints AND returns the string twice, with (str) split onto its own line:
+(mapcar
+ (lambda
+   (str)
+   (message str))
+ (buffer-list))
+"(mapcar\n (lambda\n   (str)\n   (message str))\n (buffer-list))\n"
 
-  (ppp-plist '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
-  (:plist-key1 value1
-   :plist-key2 value2
-   :plist-key3 value3)
-  nil
-
-  (ppp-plist-to-string '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
-  "(:plist-key1 value1
-   :plist-key2 value2
-   :plist-key3 value3)
-  "
+(pp '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
+(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3)
+"(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3)\n"
 #+end_src
 
-And ppp.el have below functions so if you can use proper function to fit your Lisp data structure.
-- ppp-sexp
-- ppp-macroexpand
-- ppp-macroexpand-all
-- ppp-list
-- ppp-plist
-- ppp-alist
-- ppp-symbol-function
-- ppp-symbol-value
-
-Additionaly, ppp.el output well format than pp.el in many cases.
-Please see ~lambda~ argument place in above example.
-
-* Install
-Below install snippet using [[https://github.com/conao3/leaf.el][leaf.el]]
+With =ppp=:
 
 #+begin_src emacs-lisp
-  (leaf ppp :ensure t)
+(ppp-sexp '(mapcar (lambda (str) (message str)) (buffer-list)))
+(mapcar
+ (lambda (str)
+   (message str))
+ (buffer-list))
+nil
+
+(ppp-plist '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
+(:plist-key1 value1
+ :plist-key2 value2
+ :plist-key3 value3)
+nil
+
+(ppp-plist-to-string '(:plist-key1 value1 :plist-key2 value2 :plist-key3 value3))
+"(:plist-key1 value1\n :plist-key2 value2\n :plist-key3 value3)\n"
 #+end_src
 
 * Usage
-Just use below functions/macros.
-- ppp-sexp
-- ppp-macroexpand
-- ppp-macroexpand-all
-- ppp-list
-- ppp-plist
-- ppp-alist
-- ppp-symbol-function
-- ppp-symbol-value
-- ppp-debug
 
-The corresponding ~*-to-string~ functions and macros return formatted text.
-The ~ppp-tail-newline~ variable controls the final newline.
+** Pretty Printing Functions and Macros
 
-In an Emacs Lisp buffer, run ~M-x ppp-buffer~ to format Lisp in the accessible
-part of the buffer, or select complete forms and run ~M-x ppp-region~ to format
-just the selection. Both use ~ppp-tail-newline~ to decide whether to end the
-formatted text with a newline.
+Each printer outputs via =princ= and has a matching =*-to-string= variant that returns the formatted string (trailing newline controlled by =ppp-tail-newline=):
 
-Run ~M-x ppp-macroexpand-expression~ for one step of macro expansion or
-~M-x ppp-macroexpand-all-expression~ to expand nested macros as well. Both
-prompt for a form and show the result in ~*PPP Macro Expansion*~.
+- =ppp-sexp=, =ppp-list=, =ppp-plist=, =ppp-alist=
+- =ppp-macroexpand=, =ppp-macroexpand-all=
+- =ppp-symbol-function=, =ppp-symbol-value=
 
-Use ~ppp-debug-enabled-p~ to check the current logging threshold before
-doing expensive preparation for a message. The ~:level~ argument to
-~ppp-debug~ can also be computed at runtime, and the format and value
-expressions are skipped when that level is disabled.
+** Interactive Commands
+
+- =M-x ppp-buffer= / =M-x ppp-region=: Format Emacs Lisp in the accessible buffer or selected complete forms.
+- =M-x ppp-macroexpand-expression= / =M-x ppp-macroexpand-all-expression=: Prompt for a form and show one-step or full macroexpansion in =*PPP Macro Expansion*=.
+
+** Leveled Debug Logging
+
+Use =ppp-debug-enabled-p= to guard expensive message preparation; =ppp-debug= accepts a runtime =:level= and skips format/value arguments when disabled:
 
 #+begin_src emacs-lisp
-  (when (ppp-debug-enabled-p 'my-package :debug)
-    (let ((details (my-package-collect-details)))
-      (ppp-debug 'my-package "Details: %S" details)))
+(when (ppp-debug-enabled-p 'my-package :debug)
+  (let ((details (my-package-collect-details)))
+    (ppp-debug 'my-package "Details: %S" details)))
 #+end_src
 
 * Customize
-#+begin_src emacs-lisp
-  (defcustom ppp-escape-newlines t
-    "Value of `print-escape-newlines' used by ppp-* functions."
-    :type 'boolean
-    :group 'ppp)
 
-  (defcustom ppp-debug-buffer-template "*PPP Debug buffer - %s*"
-    "Buffer name for `ppp-debug'."
-    :group 'ppp
-    :type 'string)
+| Variable                            | Default                        | Description                                                       |
+|-------------------------------------+--------------------------------+-------------------------------------------------------------------|
+| =ppp-escape-newlines=               | =t=                            | Value of =print-escape-newlines= during printing                  |
+| =ppp-debug-buffer-template=         | ="*PPP Debug buffer - %s*"=    | Buffer name template for =ppp-debug=                              |
+| =ppp-minimum-warning-level-alist=   | ='((t . :warning))=            | Per-package minimum level (=:debug=, =:warning=, =:error=, =:emergency=) |
+| =ppp-indent-spec=                   | built-in rules                 | First-match line-break spec (nonnegative int, 0-arg fn, or =nil=) |
 
-  (defcustom ppp-minimum-warning-level-alist '((t . :warning))
-    "Minimum level for `ppp-debug'.
-  The key is package symbol.
-  The value should be either :debug, :warning, :error, or :emergency.
-  The value its key is t, is default minimum-warning-level value."
-    :group 'ppp
-    :type 'sexp)
-#+end_src
+PPP uses defun-style indentation for =leaf= and =use-package= when those operators have no indentation of their own, without changing their indentation outside PPP.
 
-To customize line breaking, add entries to ~ppp-indent-spec~. The first
-matching entry wins. Use a nonnegative integer for the number of arguments
-before a line break, a zero-argument function for a custom line-breaking
-rule, or ~nil~ to disable PPP's special breaks for an operator. Emacs
-handles the final indentation separately. PPP uses defun-style indentation
-for ~leaf~ and ~use-package~ when those operators have no indentation of
-their own, without changing their indentation outside PPP.
+* Development
 
-* Information
-** Donation
-I love OSS and I am dreaming of working on it as *full-time* job.
+Install [[https://github.com/cask/cask][Cask]] and run:
 
-*With your support*, I will be able to spend more time at OSS!
-
-[[https://www.patreon.com/conao3][https://c5.patreon.com/external/logo/become_a_patron_button.png]]
-
-** Community
-All feedback and suggestions are welcome!
-
-You can use github issues, but you can also use [[https://conao3-support.slack.com/join/shared_invite/enQtNjUzMDMxODcyMjE1LWUwMjhiNTU3Yjk3ODIwNzAxMTgwOTkxNmJiN2M4OTZkMWY0NjI4ZTg4MTVlNzcwNDY2ZjVjYmRiZmJjZDU4MDE][Slack]]
-if you want a more casual conversation.
-
-Follow the author on [[https://twitter.com/conao_3][Twitter]].
-
-** Contribution
-We welcome PR!
-
-*** Require tools for testing
-- cask
-  - install via brew
-    #+begin_src shell
-      brew install cask
-    #+end_src
-
-  - manual install
-    #+begin_src shell
-      cd ~/
-      hub clone cask/cask
-      export PATH="$HOME/.cask/bin:$PATH"
-    #+end_src
-
-*** Running test
-Below operation flow is recommended.
 #+begin_src shell
-  make                              # Install git-hooks in local .git
-
-  git branch [feature-branch]       # Create branch named [feature-branch]
-  git checkout [feature-branch]     # Checkout branch named [feature-branch]
-
-  # <edit loop>
-  emacs ppp.el                      # Edit something you want
-
-  make build                        # Byte-compile with warnings as errors
-  make lint                         # Run checkdoc and package-lint
-  make test                         # Run unit tests with Cask
-  git commit -am "brabra"           # Commit (auto-run test before commit)
-  # </edit loop>
-
-  hub fork                          # Create fork at GitHub
-  git push [user] [feature-branch]  # Push feature-branch to your fork
-  hub pull-request                  # Create pull-request
+make build   # Byte-compile with warnings as errors
+make lint    # Run checkdoc and package-lint
+make test    # Run unit tests with Cask
 #+end_src
 
-** Migration
-*** ppp v1.0 to ppp v2.0
-**** Define ppp-minimum-warning-level-alist instead of ppp-minimum-warning-level-base
-Please use ~ppp-minimum-warning-level-alist~ instead of ~ppp-minimum-warning-level-base~.
+* License
 
-Setting the default warning level and declaring new variables for each package didn't work well with the Elisp byte compiler.
-The new method uses alist to manage alert levels for each package, so you can manage them in a more familiar and convenient way.
-
-** License
-#+begin_example
-  General Public License Version 3 (GPLv3)
-  Copyright (c) Naoya Yamashita - https://conao3.com
-  https://github.com/conao3/ppp.el/blob/master/LICENSE
-#+end_example
-
-** Author
-- Naoya Yamashita ([[https://github.com/conao3][conao3]])
-
-** Contributors
+GPL-3.0. See [[LICENSE][LICENSE]] for details. Copyright (C) conao3.
